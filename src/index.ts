@@ -6,6 +6,7 @@ const FOLDERS_REFRESH_INTERVAL = 60000;
 const SETTING_SHOW_FOLDERS = 'showFolders';
 const SETTING_ALLOW_NEW_NOTES = 'allowNewNotes';
 const SETTING_SELECT_TEXT = 'selectText';
+const uslug = require('uslug');
 
 let showFolders = false;
 let allowNewNotes = false;
@@ -53,6 +54,54 @@ async function getNotes(prefix: string): Promise<any[]> {
 	}
 }
 
+let slugs = {};
+
+function noteHeaders(noteBody:string) {
+	const headers = [];
+	const lines = noteBody.split('\n');
+	for (const line of lines) {
+		const match = line.match(/^(#+)\s(.*)*/);
+		if (!match) continue;
+		headers.push({
+			level: match[1].length,
+			text: match[2],
+		});
+	}
+	return headers;
+}
+
+function headerSlug(headerText) {
+	const s = uslug(headerText);
+	let num = slugs[s] ? slugs[s] : 1;
+	const output = [s];
+	if (num > 1) output.push(num);
+	slugs[s] = num + 1;
+	return output.join('-');
+}
+
+async function getHeaders(noteId: string, filter: string): Promise<any[]> {
+	slugs = {};
+
+	const note = await joplin.data.get(['notes', noteId], {
+		fields: ['body']});
+
+	const _slugs = [];
+
+	const headers = noteHeaders(note.body);
+
+	for (const header of headers) {
+		const slug = headerSlug(header.text);
+		if (slug.includes(filter)) {
+		_slugs.push({
+			text: header.text,
+			slug: slug,
+		})
+		};
+	}
+
+	return _slugs;
+}
+
 async function getFolders() {
 	let folders = {};
 
@@ -78,7 +127,7 @@ async function initSettings() {
 	});
 
 	await joplin.settings.registerSettings({
-		[SETTING_SHOW_FOLDERS]: { 
+		[SETTING_SHOW_FOLDERS]: {
 			public: true,
 			section: SECTION,
 			type: SettingItemType.Bool,
@@ -98,7 +147,7 @@ async function initSettings() {
 			type: SettingItemType.Bool,
 			value: selectText,
 			label: 'Select link text after inserting',
-		}		
+		}
 	});
 
 	await onShowFolderSettingChanged();
@@ -119,7 +168,7 @@ async function initSettings() {
 		const selectTextIdx = change.keys.indexOf(SETTING_SELECT_TEXT);
 		if (selectTextIdx >= 0) {
 			onSelectTextSettingChanged();
-		}		
+		}
 	});
 }
 
@@ -165,6 +214,13 @@ joplin.plugins.register({
 					});
 
 				return {newNote: newNote};
+			}
+			else if(message.command === 'getHeaders')
+			{
+				const noteId = message.noteId;
+				const filter = message.filter;
+				let headers = await getHeaders(noteId, filter);
+				return { headers: headers};
 			}
 		});
 	}
